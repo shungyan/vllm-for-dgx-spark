@@ -1,0 +1,42 @@
+services:
+  vllm:
+    build: .
+    image: vllm-qwen36-nvfp4:latest
+    container_name: vllm-qwen36
+    # Auto-start on boot / Docker restart, and restart on crash.
+    restart: always
+
+    # GPU passthrough — equivalent to `docker run --gpus all`.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+    # vLLM uses large shared-memory segments between its worker processes.
+    ipc: host
+
+    ports:
+      - "8000:8000"
+
+    environment:
+      MODEL: unsloth/Qwen3.6-27B-NVFP4
+      SERVED_NAME: qwen3.6-27b
+      MAX_LEN: "32768"
+      GPU_UTIL: "0.5"   # ~60GB of the 121GB unified mem (14GB weights + ~45GB KV); frees ~43GB for the rest of the system
+      HF_HOME: /root/.cache/huggingface
+      # VLLM_API_KEY: "change-me"   # uncomment to require a Bearer token
+
+    volumes:
+      # Reuse the model already downloaded on the host (no 14 GB re-download).
+      # Override the host path with HF_CACHE_DIR if your cache lives elsewhere.
+      - ${HF_CACHE_DIR:-/home/sip/.cache/huggingface}:/root/.cache/huggingface
+
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 30
+      start_period: 600s   # allow time for model load + CUDA-graph capture
