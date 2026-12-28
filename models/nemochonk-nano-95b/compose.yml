@@ -1,0 +1,62 @@
+# NemoChonk-Nano-95B-A7B-Preview (MXFP4). See README.md in this folder.
+name: vllm
+
+services:
+  vllm:
+    image: vllm-nemochonk:sm121
+    container_name: vllm-nemochonk
+    restart: "no"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ipc: host
+    ports:
+      - "8000:8000"
+    command:
+      - serve
+      - mistralai/NemoChonk-Nano-95B-A7B-Preview
+      - --tokenizer-mode
+      - mistral
+      - --config-format
+      - mistral
+      - --load-format
+      - mistral
+      - --reasoning-parser
+      - mistral
+      - --tool-call-parser
+      - mistral
+      - --enable-auto-tool-choice
+      - --speculative-config
+      - '{"method":"mtp","num_speculative_tokens":3}'
+      - --max-model-len
+      - "32768"
+      - --gpu-memory-utilization
+      - "0.85"
+      - --max-num-seqs
+      - "16"
+      - --limit-mm-per-prompt
+      - '{"image":2}'
+      - --moe-backend
+      - humming
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    volumes:
+      - ${HF_CACHE_DIR:-/home/sip/.cache/huggingface}:/root/.cache/huggingface
+      - ${VLLM_CACHE_DIR:-/home/sip/vllm-bench-cache}/flashinfer:/root/.cache/flashinfer
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 40
+      start_period: 900s

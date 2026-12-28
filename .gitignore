@@ -8,3 +8,12 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Test output and machine reports
+results/
+
+# Local backups
+*.bak-*
+
+# NemoChonk source checkout
+models/nemochonk-nano-95b/image/fork/

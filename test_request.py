@@ -10,7 +10,7 @@ import sys
 import urllib.request
 
 BASE = os.environ.get("VLLM_BASE_URL", "http://localhost:8000")
-MODEL = os.environ.get("SERVED_NAME", "qwen3.6-27b")
+MODEL = os.environ.get("SERVED_NAME", "qwen3.8-27b")
 API_KEY = os.environ.get("VLLM_API_KEY", "")
 
 

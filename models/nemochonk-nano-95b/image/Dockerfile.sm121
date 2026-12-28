@@ -1,0 +1,12 @@
+FROM vllm-nemochonk:sm121-rt
+# EXPERIMENT: the fork routes only capability 9.0 to the generic MXFP4 MoE path; everything else needs
+# CuTe-DSL kernels that accept only 10.0/10.3. Send the SM12x family (GB10 = 12.1) down the generic path too.
+RUN python - <<'PY'
+p = "/src/fork/vllm/models/mistral/mistral_large5/nvidia/mxfp4_routed_experts.py"
+s = open(p).read()
+old = "            if current_platform.is_device_capability(90):\n                if self.packed_routed_experts:"
+new = "            if current_platform.is_device_capability(90) or current_platform.is_device_capability_family(120):\n                if self.packed_routed_experts:"
+assert s.count(old) == 1, s.count(old)
+open(p, "w").write(s.replace(old, new))
+print("patched")
+PY

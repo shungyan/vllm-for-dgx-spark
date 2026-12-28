@@ -2,7 +2,7 @@
 # Launch the vLLM OpenAI-compatible API server for Qwen/Qwen3.8-27B.
 #
 # Also serves Qwen3.6-27B unchanged — every knob below is env-driven, so the
-# pinned Qwen3.6 stack (docker-compose.qwen3.6.yml) just overrides MODEL et al.
+# Qwen3.6 stack (models/qwen3.6-27b/compose.yml) just overrides MODEL et al.
 #
 # Once running, POST to:  http://localhost:8000/v1/chat/completions
 # (OpenAI-compatible).  See test_request.py / the curl example in README.md.

@@ -1,118 +1,72 @@
-# vLLM for DGX Spark — Qwen3.6-27B (NVFP4)
+# vLLM for DGX Spark
 
-Run **`Qwen/Qwen3.6-27B`** as an OpenAI-compatible API server with **vLLM** on an
-**NVIDIA DGX Spark (GB10)**, quantized to **NVFP4** for the Blackwell tensor cores.
-Ships with a one-command Docker setup that auto-restarts on boot.
+Ready-to-run [vLLM](https://github.com/vllm-project/vllm) servers for several models on one
+**NVIDIA DGX Spark (GB10)**: ARM64, 121 GB of memory shared by the CPU and GPU, CUDA 13.
+Each model has its own folder. Every server speaks the OpenAI API on port 8000.
 
-- **Model:** `unsloth/Qwen3.6-27B-NVFP4` — multimodal (vision+text), hybrid
-  linear/full-attention arch (`model_type: qwen3_5`), ~14 GB in 4-bit NVFP4.
-- **Hardware:** NVIDIA GB10 (Grace-Blackwell, aarch64, compute `sm_121`),
-  121 GB unified memory, CUDA 13.
-- **Engine:** vLLM 0.22.1 with the FlashInfer NVFP4 GEMM kernel.
-- **Packages:** managed by [`uv`](https://docs.astral.sh/uv/).
+## Models
 
-> Why NVFP4? It's ~2.2× faster single-stream than bf16 here (decode is
-> memory-bandwidth-bound on the GB10) and fits comfortably in unified memory.
-> See [`BENCHMARKS.md`](BENCHMARKS.md).
+| Folder | Model | Weights | Context | Status |
+|---|---|---|---|---|
+| [`qwen3.8-27b`](models/qwen3.8-27b) (default) | Qwen3.8-27B, NVFP4 | 24 GB | 131,072 | Used |
+| [`qwen4-35b-a3b`](models/qwen4-35b-a3b) | Qwen4-35B-A3B, NVFP4 | 44 GB | 131,072 | Used, passes `test_model.py` |
+| [`nemochonk-nano-95b`](models/nemochonk-nano-95b) | NemoChonk-Nano-95B-A7B-Preview, MXFP4 | 59 GB | 32,768 | Used for OCR benchmarks |
+| [`qwen3.6-27b`](models/qwen3.6-27b) | Qwen3.6-27B, NVFP4 | 25 GB | 32,768 | Older; not re-run since the move to this layout |
 
-## Quick start (Docker — recommended)
+[`USECASES.md`](USECASES.md) lists what the servers are used for and what each use needs.
 
-Brings up the server with `restart: always`, so it comes back on every reboot.
+## Run a model
 
 ```bash
-docker compose up -d --build      # build + start in background
-docker compose logs -f            # watch model load (downloads ~14 GB on first run)
-docker compose ps                 # STATUS shows "healthy" when ready
+docker compose up -d                                       # the default, Qwen3.8-27B
+docker compose -f models/qwen4-35b-a3b/compose.yml up -d   # any other model
+docker logs -f <container>                                 # loading can take 10 minutes
+python3 test_model.py                                      # check it
 ```
 
-Then call it:
+**Run one model at a time.** Memory is shared with the system, and the Spark can freeze when it
+runs out. All the folders use the same Compose project (`vllm`), so starting one model this way
+replaces another that was started this way.
+
+Paths default to this machine. Set `HF_CACHE_DIR` (Hugging Face cache) and `VLLM_CACHE_DIR`
+(compiled kernels) to use your own. Most models run offline, so download the weights first.
+
+## Test a model without losing the current one
 
 ```bash
-curl http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "qwen3.6-27b",
-    "messages": [{"role": "user", "content": "Explain a GPU in one sentence."}],
-    "max_tokens": 256
-  }'
+./swap-test.sh <model>
 ```
 
-The container bind-mounts your host Hugging Face cache so it reuses already
-downloaded weights. Manage it with `docker compose restart | down | up -d`.
+It stops the server on port 8000, starts the new model, runs `test_model.py`, saves everything in
+`results/`, then restarts the old server whether the test passed or not. It can't restore the old
+server after a reboot, a power cut or `kill -9`.
 
-## Run on the host (without Docker)
+This matters when the agent writing the config is itself running on the current model: the agent
+prepares the files, a person runs the swap, and the agent reads `results/` afterwards.
 
-```bash
-uv sync           # creates .venv and installs vLLM + deps
-./serve.sh        # launches `vllm serve` (downloads weights on first run)
-```
+`./machine-report.sh` writes `results/machine.md`, a snapshot of memory, containers, images and
+downloaded models for an agent that can't see the host.
 
-Override defaults via env vars:
+## Add a model
 
-```bash
-MODEL=unsloth/Qwen3.6-27B-NVFP4 MAX_LEN=32768 GPU_UTIL=0.5 PORT=8000 ./serve.sh
-```
+1. Create `models/<name>/compose.yml` with **one service called `vllm`**, `name: vllm` at the top,
+   port `8000:8000`, `restart: "no"`, and a `container_name` of `vllm-<name>`.
+2. Pin the image tag and the model revision.
+3. Set the tool-call and reasoning parsers. Agents can't work without `--enable-auto-tool-choice`
+   and `--tool-call-parser`.
+4. Keep `--gpu-memory-utilization` as low as the uses need. It is a share of all 121 GB.
+5. Write `models/<name>/README.md`: where each setting came from, and what has and hasn't been tested.
+6. Run `./swap-test.sh <name>`, then add the model to the table above.
 
-## Using the API
-
-OpenAI-compatible — works with the `openai` SDK (`base_url="http://localhost:8000/v1"`).
-Endpoints: `/v1/chat/completions`, `/v1/completions`, `/v1/models`, `/health`.
-
-- **Python helper:** `uv run python test_request.py "your prompt"`
-- **Streaming:** add `"stream": true` and use `curl -N` (server sends SSE chunks).
-- **Multimodal:** pass an image as an `image_url` with a `data:image/...;base64,` URI.
-- **Concurrency:** the engine does continuous batching — just send N requests in
-  parallel to the *one* server and they're batched together (aggregate throughput
-  scales; see benchmarks).
-
-## Memory tuning (`GPU_UTIL`)
-
-The GB10 has **unified memory** (GPU memory == system RAM), and vLLM pre-reserves
-`gpu_memory_utilization × total` up front for weights + KV cache. The default here
-is **`0.5`** (~60 GB), which leaves plenty of RAM for other workloads while keeping
-~45 GB of KV cache. Raise it for more KV/concurrency, lower it to free more RAM:
-
-| `GPU_UTIL` | vLLM reserves | KV cache |
-|---|---|---|
-| 0.85 | ~103 GB | huge |
-| **0.5 (default)** | **~62 GB** | ~45 GB |
-| 0.4 | ~48 GB | ~34 GB |
-
-Set it in `docker-compose.yml` (`GPU_UTIL`) or via the env var to `serve.sh`.
-
-## Benchmarks
-
-NVFP4 on the GB10 (full tables in [`BENCHMARKS.md`](BENCHMARKS.md)):
-
-| Metric | NVFP4 |
-|---|---|
-| Single-stream decode | ~9.5 tok/s (TTFT ~133 ms) |
-| Aggregate @ 8 concurrent | ~70 tok/s |
-| vs bf16 baseline | 2.2× faster |
-
-## Repository layout
+## Files
 
 | File | Purpose |
 |---|---|
-| `serve.sh` | Launches `vllm serve` with GB10-tuned flags |
-| `docker-compose.yml` | `restart: always` service, GPU passthrough, HF-cache mount |
-| `Dockerfile` | CUDA 13 devel base + uv-managed Python + vLLM |
-| `test_request.py` | Minimal POST client |
-| `pyproject.toml` / `uv.lock` | Pinned dependencies |
-| `BENCHMARKS.md` | Throughput measurements + method |
+| `models/<name>/` | One model: `compose.yml`, `README.md` and anything it needs |
+| `docker-compose.yml` | Points at the default model |
+| `Dockerfile`, `serve.sh`, `pyproject.toml`, `uv.lock` | The vLLM 0.22.1 image shared by Qwen3.6 and Qwen3.8 |
+| `test_model.py` | Chat, JSON, image, tool-calling and speed checks |
+| `test_request.py` | Send one prompt |
+| `swap-test.sh`, `machine-report.sh` | See above |
 
-## Notes / gotchas on GB10
-
-- The Docker image uses a **CUDA `devel`** base (`nvidia/cuda:13.0.1-devel`)
-  because FlashInfer JIT-compiles the NVFP4 kernels and needs `nvcc`.
-- The host venv must be built on **uv's managed Python** — the system `python3.12`
-  lacks `Python.h`, which breaks Triton's JIT (`uv venv --python-preference only-managed`).
-- `Qwen3.6-27B` is a brand-new hybrid arch; needs a recent vLLM that registers
-  `Qwen3_5ForConditionalGeneration` (0.22.1 here does).
-- It's a reasoning model — to suppress chain-of-thought in responses, pass
-  `chat_template_kwargs={"enable_thinking": false}` or set `--reasoning-parser`.
-
-## License
-
-Code here is provided as-is. The model is under its own license (Apache-2.0 for
-Qwen3.6-27B); review the model card before use.
+The code is provided as-is. Each model has its own license; check its model card.

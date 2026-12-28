@@ -1,0 +1,2 @@
+FROM vllm-nemochonk:sm121-base
+RUN uv pip install --python /opt/venv/bin/python "runai-model-streamer[s3,gcs,azure]>=0.17.1"

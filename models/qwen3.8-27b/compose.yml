@@ -1,0 +1,67 @@
+# Qwen3.8-27B (NVFP4). See README.md in this folder.
+name: vllm
+
+services:
+  vllm:
+    build: ../..
+    image: vllm-qwen36-nvfp4:latest
+    container_name: vllm-qwen36
+    # Auto-start on boot / Docker restart, and restart on crash.
+    restart: always
+
+    # GPU passthrough — equivalent to `docker run --gpus all`.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+    # vLLM uses large shared-memory segments between its worker processes.
+    ipc: host
+
+    ports:
+      - "8000:8000"
+
+    # Qwen3.8-27B, served under both names so clients that still ask for qwen3.6-27b keep working.
+    command: ["./serve.sh", "--served-model-name", "qwen3.8-27b", "qwen3.6-27b"]
+
+    environment:
+      MODEL: unsloth/Qwen3.8-27B-NVFP4
+      # Pinned: patch_lmhead_bf16.py (FP8 lm_head -> BF16) was applied to this snapshot only.
+      REVISION: "7d6f8d4d72f56b92b3cdbf22f156b90e1bab0108"
+      SERVED_NAME: qwen3.8-27b
+      MAX_LEN: "131072"
+      GPU_UTIL: "0.60"            # of 121 GB unified memory; benchmarked 2026-10-19 (KV cache ~40 GiB, ~830k tokens)
+      MAX_NUM_SEQS: "64"
+      MAX_NUM_BATCHED_TOKENS: "32768"
+      LIMIT_MM: '{"image":2,"video":0}'   # was 8; with no max_pixels cap, startup profiles the worst case, so keep it small (the OCR box sends 1 image)
+      # MM_PROCESSOR_KWARGS (max_pixels 1605632) removed on purpose: no image shrinking, so the Qwen and NemoChonk
+      # benchmark runs see the same full-resolution scans.
+      TOOL_CALL_PARSER: "qwen3_xml"
+      REASONING_PARSER: "qwen3"   # thinking goes to the `reasoning` field, `content` holds the answer
+      DEFAULT_CHAT_TEMPLATE_KWARGS: '{"preserve_thinking": false}'
+      SPEC_DECODE: "1"            # MTP speculative decoding ON (benchmark: full-size images + spec decode)
+      SPEC_NUM_TOKENS: "3"
+      PREFIX_CACHING: "0"         # off: drops tool definitions under concurrent requests on this hybrid model (vLLM 0.22.1)
+      ENFORCE_EAGER: "0"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      MAX_JOBS: "4"
+      HF_HOME: /root/.cache/huggingface
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      # VLLM_API_KEY: "change-me"   # uncomment to require a Bearer token
+
+    volumes:
+      - ${HF_CACHE_DIR:-/home/sip/.cache/huggingface}:/root/.cache/huggingface
+      - ../../serve.sh:/app/serve.sh:ro
+      - ${VLLM_CACHE_DIR:-/home/sip/vllm-bench-cache}/flashinfer:/root/.cache/flashinfer
+      - ${VLLM_CACHE_DIR:-/home/sip/vllm-bench-cache}/vllm:/root/.cache/vllm
+
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 30
+      start_period: 600s   # allow time for model load + CUDA-graph capture

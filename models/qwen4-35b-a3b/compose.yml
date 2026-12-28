@@ -1,0 +1,57 @@
+# Qwen4-35B-A3B (NVFP4). See README.md in this folder.
+name: vllm
+
+services:
+  vllm:
+    image: vllm/vllm-openai:nightly-fc6955592016cc3ab267446c9613936ef35e7823
+    container_name: vllm-qwen4
+    restart: "no"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ipc: host
+    ports:
+      - "8000:8000"
+    command:
+      - nvidia/Qwen4-35B-A3B-NVFP4
+      - --revision
+      - 00b1f612ea8c24739c2fc38d010d92ce54349e22
+      - --served-model-name
+      - qwen4-35b-a3b
+      - --trust-remote-code
+      - --max-model-len
+      - "131072"
+      - --gpu-memory-utilization
+      - "0.60"
+      - --max-num-seqs
+      - "16"
+      - --limit-mm-per-prompt
+      - '{"image":2,"video":0}'
+      - --reasoning-parser
+      - qwen4
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - qwen4
+      - --speculative-config
+      - '{"method":"mtp","num_speculative_tokens":3}'
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    volumes:
+      - ${HF_CACHE_DIR:-/home/sip/.cache/huggingface}:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 40
+      start_period: 900s
