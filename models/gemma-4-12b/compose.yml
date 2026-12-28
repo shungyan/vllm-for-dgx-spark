@@ -1,0 +1,54 @@
+# Gemma 4 12B-it QAT w4a16 (compressed-tensors). See README.md in this folder.
+name: vllm
+
+services:
+  vllm:
+    image: vllm/vllm-openai:nightly-fc6955592016cc3ab267446c9613936ef35e7823
+    container_name: vllm-gemma-4-12b
+    restart: "no"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ipc: host
+    ports:
+      - "${VLLM_PORT:-8000}:8000"
+    command:
+      - google/gemma-4-12B-it-qat-w4a16-ct
+      - --revision
+      - 1d2c2d7f2466070e69d6fb3fd5ce9a7d75f2f6ee
+      - --served-model-name
+      - gemma-4-12b
+      - --max-model-len
+      - "32768"
+      - --gpu-memory-utilization
+      - "0.17"
+      - --max-num-seqs
+      - "16"
+      - --limit-mm-per-prompt
+      - '{"image":2,"video":0}'
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - gemma4
+      - --reasoning-parser
+      - gemma4
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    volumes:
+      - ${HF_CACHE_DIR:-/home/sip/.cache/huggingface}:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 40
+      start_period: 900s
