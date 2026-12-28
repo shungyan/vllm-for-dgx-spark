@@ -4,7 +4,7 @@ name: vllm
 services:
   vllm:
     image: vllm/vllm-openai:nightly-fc6955592016cc3ab267446c9613936ef35e7823
-    container_name: vllm-gemma4
+    container_name: vllm-gemma-4-12b
     restart: "no"
     deploy:
       resources:

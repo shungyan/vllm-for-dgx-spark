@@ -23,7 +23,7 @@
   per request to turn it on.
 - **Context:** 32,768 (`--max-model-len`). The model's native window is 262,144; a full-size KV
   cache on 121 GB of shared memory is not worth the risk of freezing the machine.
-- **Memory:** `--gpu-memory-utilization 0.18` ≈ 22 GB of the 121 GB. Weights take roughly
+- **Memory:** `--gpu-memory-utilization 0.17` ≈ 22 GB of the 121 GB. Weights take roughly
   13 GB resident (10.3 GB 4-bit weights + BF16 `lm_head`/embeddings, which the quantization
   config excludes) plus ~9 GB headroom for the KV cache. The test service caps the share
   dynamically; 0.18 is the most it allowed on 2026-12-28.
