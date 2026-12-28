@@ -12,6 +12,7 @@ Each model has its own folder. Every server speaks the OpenAI API on port 8000.
 | [`qwen4-35b-a3b`](models/qwen4-35b-a3b) | Qwen4-35B-A3B, NVFP4 | 44 GB | 131,072 | Used, passes `test_model.py` |
 | [`nemochonk-nano-95b`](models/nemochonk-nano-95b) | NemoChonk-Nano-95B-A7B-Preview, MXFP4 | 59 GB | 32,768 | Used for OCR benchmarks |
 | [`qwen3.6-27b`](models/qwen3.6-27b) | Qwen3.6-27B, NVFP4 | 25 GB | 32,768 | Older; not re-run since the move to this layout |
+| [`gemma-4-12b`](models/gemma-4-12b) | Gemma 4 12B-it, QAT w4a16 (compressed-tensors) | 10 GB | 32,768 | Tested 2026-12-28, all checks pass |
 
 [`USECASES.md`](USECASES.md) lists what the servers are used for and what each use needs.
 
